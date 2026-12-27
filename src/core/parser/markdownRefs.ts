@@ -3,6 +3,8 @@ import type { ExtractedReference, MarkdownRefKind } from "../model/types.js";
 const EXTERNAL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const WINDOWS_ABS_RE = /^[a-zA-Z]:[\\/]/;
 const DYNAMIC_PATTERN_RE = /(\{[^}]+\}|\$\{[^}]+\}|<[^>]+>|\*|\?)/;
+const GLOB_CLASS_RE = /\[[^\]]+\]/;
+const QUERY_PAIR_RE = /^[A-Za-z0-9._~-]+=(?:[\p{L}\p{M}\p{N}._~+/-]|%[0-9a-fA-F]{2})*$/u;
 
 export function classifyTarget(rawTarget: string): {
   cleanedTarget: string;
@@ -39,18 +41,17 @@ export function classifyTarget(rawTarget: string): {
     };
   }
 
-  const isDynamic = DYNAMIC_PATTERN_RE.test(target);
-
-  // Strip fragment (#...) and query (?...) for filesystem resolution
   const hashIdx = target.indexOf("#");
-  let withoutFrag = hashIdx >= 0 ? target.slice(0, hashIdx) : target;
-  if (!isDynamic) {
-    const queryIdx = withoutFrag.indexOf("?");
-    if (queryIdx >= 0) {
-      withoutFrag = withoutFrag.slice(0, queryIdx);
-    }
-  }
-  const cleanedTarget = withoutFrag.trim();
+  const withoutFrag = hashIdx >= 0 ? target.slice(0, hashIdx) : target;
+  const queryIdx = withoutFrag.indexOf("?");
+  const pathBeforeQuery = queryIdx >= 0 ? withoutFrag.slice(0, queryIdx) : withoutFrag;
+
+  // Only treat a question mark as a query delimiter for explicit key=value pairs.
+  const hasLiteralQuery = queryIdx > 0 && !GLOB_CLASS_RE.test(pathBeforeQuery) &&
+    withoutFrag.slice(queryIdx + 1).split("&").every(pair => QUERY_PAIR_RE.test(pair));
+  const pathForResolution = hasLiteralQuery ? pathBeforeQuery : withoutFrag;
+  const isDynamic = DYNAMIC_PATTERN_RE.test(pathForResolution);
+  const cleanedTarget = (isDynamic ? withoutFrag : pathForResolution).trim();
   const isAbsolutePath =
     cleanedTarget.startsWith("/") || WINDOWS_ABS_RE.test(cleanedTarget);
 
@@ -68,7 +69,8 @@ export function classifyTarget(rawTarget: string): {
  * of identical length so character column offsets remain exact.
  */
 function maskInlineCode(line: string): string {
-  const chars = Array.from(line);
+  // The parser and source locations index strings by UTF-16 code units.
+  const chars = line.split("");
   const out = [...chars];
   let i = 0;
   while (i < chars.length) {

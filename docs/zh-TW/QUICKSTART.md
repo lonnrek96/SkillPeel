@@ -36,6 +36,10 @@ node dist/cli/bin.js budget examples/skills
 node dist/cli/bin.js conflicts examples/skills
 ```
 
+用 `node dist/cli/bin.js explain` 列出規則 ID。例如加上 `--only REF001` 就只檢查引用缺檔。執行 `scan`、`check` 或 `snapshot` 時，`--only` 優先於設定檔的 `onlyRules`。清單為空、含有未知 ID，或選中的規則全部被停用時，退出碼為 `2`。
+
+使用 `--baseline` 比對時，請將 `--snapshot-out` 和 `--cache` 存到基準檔以外的位置。若輸出直接或透過連結指向基準檔，工具會在寫入前停止，退出碼為 `2`。
+
 ## 5. 檢查外掛與單獨移植
 
 ```sh

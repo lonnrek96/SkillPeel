@@ -1,6 +1,6 @@
 # Source alpha verification
 
-SkillPeel `0.1.0-alpha.0` uses rule set `0.2.1`. This GitHub source distribution is licensed under [Apache-2.0](../LICENSE). The package stays private in npm configuration to prevent accidental publication.
+SkillPeel `0.1.0-alpha.1` uses rule set `0.2.2`. This GitHub source distribution is licensed under [Apache-2.0](../LICENSE). The package stays private in npm configuration to prevent accidental publication.
 
 ## Reproduce the checks
 
@@ -20,6 +20,6 @@ The first scan checks the bundled Agent Skill and should pass. The last scan del
 
 ## Coverage
 
-- macOS on Apple silicon, Node.js 22 and 24. The source checks cover TypeScript compilation, 68 automated tests and eight Python fixture checks.
+- macOS on Apple silicon, Node.js 22 and 24. The source checks cover TypeScript compilation, CLI and API regression tests, and eight Python fixture checks.
 - Native Linux and Windows installation and hosted GitHub Actions remain unverified. The [CI example](../examples/ci/github-actions-skillpeel.yml) targets the bundled `skills` directory and does not run automatically.
 - The optional evaluation framework uses offline mock data in these tests. No live model or host activation is tested. See [format limits](PLATFORM-COMPATIBILITY.md).

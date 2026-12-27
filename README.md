@@ -69,7 +69,7 @@ SkillPeel 能在本機檢查單一技能或整個技能庫，找出引用缺檔�
 
 ## Project
 
-**0.1.0-alpha.0** · [Tested environments and limits](docs/RELEASE-CANDIDATE.md) · [Changelog](CHANGELOG.md)
+**0.1.0-alpha.1** · [Tested environments and limits](docs/RELEASE-CANDIDATE.md) · [Changelog](CHANGELOG.md)
 
 - [Agent Skill instructions](skills/skillpeel/SKILL.md) · [CI example](examples/ci/github-actions-skillpeel.yml) · [JSON report schema](schemas/scan-report.schema.json)
 - [Compatibility policy](docs/COMPATIBILITY-POLICY.md) · [Dependencies](docs/DEPENDENCIES.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

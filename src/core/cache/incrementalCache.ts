@@ -14,7 +14,7 @@ import type { ScanReport } from "../model/types.js";
 import { getDefaultRules } from "../../rules/index.js";
 import { compareCodepoint, isWithinRoot } from "../utils/paths.js";
 
-const CACHE_SCHEMA_VERSION = "0.4.0";
+const CACHE_SCHEMA_VERSION = "0.5.0";
 const PLUGIN_CACHE_ENTRIES = new Set(["skills", "plugin.json", ".codex-plugin"]);
 
 interface CacheFilePayload {
@@ -197,14 +197,16 @@ export interface IncrementalScanResult {
 }
 
 /**
- * Content-addressed incremental scan with automatic invalidation & corruption recovery (SP-30).
- * Guaranteed to match full scan whenever any file, shared reference, rule, or config changes.
+ * Content-addressed incremental scan for built-in rules with automatic invalidation
+ * and corruption recovery (SP-30). Explicit rule lists bypass the cache.
  */
 export function inspectTargetWithCache(
   targetPath: string,
   options: IncrementalScanOptions
 ): IncrementalScanResult {
-  const signature = computeWorkspaceSignature(targetPath, options);
+  const signature = options.rules === undefined
+    ? computeWorkspaceSignature(targetPath, options)
+    : undefined;
 
   let rebuiltCache = false;
   if (signature !== undefined && fs.existsSync(options.cacheFile)) {

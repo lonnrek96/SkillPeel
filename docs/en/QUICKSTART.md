@@ -37,6 +37,10 @@ node dist/cli/bin.js scan examples/skills --baseline baseline.json --fail-on-new
 
 Here the snapshot writes the baseline and exits with code 1 because it records the deliberately broken example. The second command still shows that finding. With `--fail-on-new-only`, existing baseline defects exit `0` while any new P0/P1 defect exits `1`. Missing or incomplete baselines always exit `2`.
 
+Keep the baseline separate from `--snapshot-out` and `--cache`. SkillPeel exits `2` before writing if either output points to the baseline, including through a link.
+
+Use `node dist/cli/bin.js explain` to list rule IDs. For example, `--only REF001` checks for missing references. On `scan`, `check` and `snapshot`, `--only` overrides the configuration's `onlyRules`. An empty selection, an unknown ID or disabling every selected rule exits `2`.
+
 ## 5. Check a plugin and its standalone portability
 
 ```sh

@@ -21,8 +21,8 @@ import { compareCodepoint } from "../utils/paths.js";
 import { assignStableFingerprints } from "../tracking/fingerprint.js";
 
 export const SCHEMA_VERSION = "0.1.0";
-export const TOOL_VERSION = "0.1.0-alpha.0";
-export const RULE_SET_VERSION = "0.2.1";
+export const TOOL_VERSION = "0.1.0-alpha.1";
+export const RULE_SET_VERSION = "0.2.2";
 
 const SEVERITY_RANK: Record<Severity, number> = {
   P0: 0,

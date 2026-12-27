@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { readBaseline } from "./baseline.js";
 import {
   inspectTarget,
   inspectTargetWithCache,
@@ -9,7 +10,6 @@ import {
   writeSnapshotFile,
   diffSnapshots,
   evaluateAgainstBaseline,
-  InvalidSnapshotError,
   formatJsonReport,
   formatTerminalReport,
   formatHtmlReport,
@@ -19,6 +19,7 @@ import {
   EXIT_NEEDS_FIX,
   EXIT_INCOMPLETE_OR_ERROR,
   TOOL_VERSION,
+  conflictRules,
   getDefaultRules,
   resolveRuleConfig,
   type SkillPeelConfig,
@@ -58,9 +59,9 @@ Options:
   -l, --lang <en|zh-TW>                   Report language (default: en)
   -c, --config <file>                     Load JSON rule configuration file
       --disable <ruleId>                  Disable a specific rule (repeatable)
-      --only <ruleId>                     Run only the specified rule(s) (repeatable)
+      --only <ruleId>                     Select built-in rules by exact ID (repeatable)
       --snapshot-out <file>               Write scan snapshot JSON to file
-      --baseline <file>                   Compare against a baseline snapshot file
+      --baseline <file>                   Compare with a snapshot kept separate from outputs
       --fail-on-new-only                  With --baseline, block only on new P0/P1 defects
       --cache <file>                      Use incremental scan cache file
       --strict                            Use standalone checks without plugin or installer hints
@@ -73,6 +74,32 @@ Exit codes:
   1  Confirmed P0/P1 defects found (scan complete)
   2  Incomplete scan, unreadable target, invalid config/baseline, rule error, or invalid CLI usage
 `;
+
+/** Resolve CLI overrides here so the ESM API can still use custom rule IDs. */
+function configureCliRules(command: string, config: SkillPeelConfig): string[] {
+  const rules = getDefaultRules();
+  if (command === "conflicts") {
+    config.onlyRules = conflictRules.map((rule) => rule.id);
+  } else if (config.onlyRules !== undefined) {
+    config.onlyRules = config.onlyRules.map((id) => id.trim());
+    if (config.onlyRules.length === 0 || config.onlyRules.includes("")) {
+      throw new Error("Provide at least one rule ID with --only or onlyRules. Empty entries are invalid.");
+    }
+    const known = new Set(rules.map((r) => r.id));
+    for (const id of config.onlyRules) {
+      if (!known.has(id)) {
+        throw new Error(`Unknown rule ID '${id}' in --only / onlyRules. Run 'skillpeel explain' to list rules.`);
+      }
+    }
+  }
+  const enabled = rules
+    .filter((r) => resolveRuleConfig(r.id, r.defaultSeverity, config).enabled)
+    .map((r) => r.id);
+  if (command !== "conflicts" && config.onlyRules && enabled.length === 0) {
+    throw new Error(`All rules selected by --only / onlyRules are disabled (${config.onlyRules.join(", ")}).`);
+  }
+  return enabled;
+}
 
 export function runCli(
   argv: string[],
@@ -276,11 +303,7 @@ export function runCli(
   }
 
   const only = parsed.values["only"];
-  if (Array.isArray(only) && only.length > 0) {
-    config.onlyRules = only
-      .filter((id): id is string => typeof id === "string" && id.trim() !== "")
-      .map((id) => id.trim());
-  }
+  if (Array.isArray(only)) config.onlyRules = only.map(String);
 
   const mode = command === "check" ? "check" : "scan";
   const discoveryOptions = { mode, strict, pluginRoot } as const;
@@ -312,30 +335,31 @@ export function runCli(
     return EXIT_PASS;
   }
 
-  if (command === "conflicts") {
-    config.onlyRules = [
-      "CONFLICT001",
-      "CONFLICT002",
-      "CONFLICT003",
-      "CONFLICT004"
-    ];
+  const cache = parsed.values["cache"];
+  const cacheFile = typeof cache === "string" && cache.trim() !== "" ? cache : undefined;
+  const out = parsed.values["snapshot-out"];
+  const snapshotOut = typeof out === "string" && out !== "" ? out : undefined;
+  const baselinePath = parsed.values["baseline"];
+  let enabledRuleIds: string[];
+  let baseline: ReturnType<typeof readSnapshotFile> | undefined;
+  try {
+    enabledRuleIds = configureCliRules(command, config);
+    if (typeof baselinePath === "string") {
+      baseline = readBaseline(baselinePath, snapshotOut, cacheFile);
+    }
+  } catch (err) {
+    io.stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+    return EXIT_INCOMPLETE_OR_ERROR;
   }
 
-  const cacheFile = parsed.values["cache"];
-  const report =
-    typeof cacheFile === "string" && cacheFile.trim() !== ""
-      ? inspectTargetWithCache(arg1, { ...discoveryOptions, cacheFile, config }).report
-      : inspectTarget(arg1, { ...discoveryOptions, config });
+  const report = cacheFile
+    ? inspectTargetWithCache(arg1, { ...discoveryOptions, cacheFile, config }).report
+    : inspectTarget(arg1, { ...discoveryOptions, config });
 
-  const enabledRuleIds = getDefaultRules()
-    .filter((r) => resolveRuleConfig(r.id, r.defaultSeverity, config).enabled)
-    .map((r) => r.id);
-
-  const snapshotOut = parsed.values["snapshot-out"];
-  if (command === "snapshot" || (typeof snapshotOut === "string" && snapshotOut !== "")) {
+  if (command === "snapshot" || snapshotOut) {
     const discovery = discoverTarget(arg1, discoveryOptions);
     const snap = createSnapshot(report, enabledRuleIds, discovery);
-    if (typeof snapshotOut === "string" && snapshotOut !== "") {
+    if (snapshotOut) {
       writeSnapshotFile(snapshotOut, snap);
     }
     if (command === "snapshot") {
@@ -345,12 +369,10 @@ export function runCli(
   }
 
   let exitCode = exitCodeForReport(report);
-  const baselinePath = parsed.values["baseline"];
   const failOnNewOnly = Boolean(parsed.values["fail-on-new-only"]);
 
-  if (typeof baselinePath === "string" && baselinePath.trim() !== "") {
+  if (baseline) {
     try {
-      const baseline = readSnapshotFile(baselinePath);
       const currentSnap = createSnapshot(report, enabledRuleIds);
       const evaluation = evaluateAgainstBaseline(baseline, currentSnap);
       if (evaluation.status !== "ok") {
@@ -363,13 +385,7 @@ export function runCli(
         exitCode = evaluation.newBlockingCount > 0 ? EXIT_NEEDS_FIX : EXIT_PASS;
       }
     } catch (err) {
-      const msg =
-        err instanceof InvalidSnapshotError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      io.stderr(`Error: ${msg}\n`);
+      io.stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
       return EXIT_INCOMPLETE_OR_ERROR;
     }
   }
