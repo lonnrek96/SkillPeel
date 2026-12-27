@@ -1,0 +1,53 @@
+{
+  "name": "skillpeel",
+  "version": "0.1.0-alpha.0",
+  "description": "Local-first, offline quality checker for Agent Skills.",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lonnrek96/SkillPeel.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "bin": {
+    "skillpeel": "./dist/cli/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "skills",
+    "examples",
+    "docs",
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => { fs.rmSync('dist', { recursive: true, force: true }); fs.rmSync('.test-dist', { recursive: true, force: true }); })\"",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:ts": "tsc -p tsconfig.test.json && node --test \".test-dist/tests/**/*.test.js\"",
+    "test:fixtures": "python3 -I -B tests/test_acceptance_fixtures.py > /dev/null",
+    "test": "npm run build && npm run test:ts",
+    "bench": "npm run build && node scripts/benchmark.mjs",
+    "audit:privacy": "node scripts/privacy-audit.mjs",
+    "skillpeel": "node dist/cli/bin.js"
+  },
+  "dependencies": {
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

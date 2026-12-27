@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.test-dist/
+.DS_Store
+*.tgz
+coverage/
+
+# Local notes and generated scan output
+/task.md
+/docs/zh-TW/PLAN.md
+/report.html
+/report.sarif
+/report.json
+/skillpeel.sarif
+/baseline.json
+/.skillpeel-cache.json
+.env
+.env.*
