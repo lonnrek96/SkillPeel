@@ -1,6 +1,9 @@
 import type { CollectionRuleDefinition } from "../../core/engine/ruleEngine.js";
 import type { Finding } from "../../core/model/types.js";
-import { analyzeSkillOverlaps } from "../../core/analysis/overlapAnalyzer.js";
+import {
+  analyzeSkillOverlaps,
+  similarityThreshold
+} from "../../core/analysis/overlapAnalyzer.js";
 
 export const conflictSameScopeNameRule: CollectionRuleDefinition = {
   id: "CONFLICT001",
@@ -10,8 +13,8 @@ export const conflictSameScopeNameRule: CollectionRuleDefinition = {
   defaultSeverity: "P2",
   summary:
     "Two skills in the same visible scope declare the same name (review candidate).",
-  run({ skills, config }) {
-    const pairs = analyzeSkillOverlaps(skills).filter(
+  run({ skills, config, getOverlaps }) {
+    const pairs = (getOverlaps?.() ?? analyzeSkillOverlaps(skills)).filter(
       (p) => p.relation === "same-scope-same-name"
     );
     return pairs.map((p): Finding => ({
@@ -47,14 +50,11 @@ export const conflictTriggerOverlapRule: CollectionRuleDefinition = {
   defaultSeverity: "P2",
   summary:
     "Two skills in the same scope have overlapping trigger descriptions (review candidate, not an automatic error).",
-  run({ skills, config }) {
-    const threshold =
-      typeof config.options["similarityThreshold"] === "number"
-        ? config.options["similarityThreshold"]
-        : 0.35;
-    const pairs = analyzeSkillOverlaps(skills, threshold).filter(
-      (p) => p.relation === "trigger-overlap"
-    );
+  run({ skills, config, getOverlaps }) {
+    const pairs = (
+      getOverlaps?.() ??
+      analyzeSkillOverlaps(skills, similarityThreshold(config.options))
+    ).filter((p) => p.relation === "trigger-overlap");
     return pairs.map((p): Finding => ({
       ruleId: "CONFLICT002",
       category: "conflict",
@@ -92,8 +92,8 @@ export const conflictCrossScopeCopyRule: CollectionRuleDefinition = {
   defaultSeverity: "P3",
   summary:
     "Skills share the same name across different scopes/platforms (visibility unknown).",
-  run({ skills, config }) {
-    const pairs = analyzeSkillOverlaps(skills).filter(
+  run({ skills, config, getOverlaps }) {
+    const pairs = (getOverlaps?.() ?? analyzeSkillOverlaps(skills)).filter(
       (p) => p.relation === "cross-scope-copy"
     );
     return pairs.map((p): Finding => ({
@@ -104,13 +104,18 @@ export const conflictCrossScopeCopyRule: CollectionRuleDefinition = {
       confidence: "unknown",
       status: "unknown",
       skillId: p.left.id,
-      message: `Cross-scope copy of '${p.sharedTerms[0]}' across scopes '${p.left.scope}' ('${p.left.id}') and '${p.right.scope}' ('${p.right.id}'); simultaneous visibility is unknown.`,
+      // Keep fingerprints stable where the original scope labels already distinguish the copies.
+      message: p.left.scope === p.right.scope
+        ? `Cross-scope copy of '${p.sharedTerms[0]}' between '${p.left.id}' (platform '${p.left.platform}', scope '${p.left.scope}') and '${p.right.id}' (platform '${p.right.platform}', scope '${p.right.scope}'). Simultaneous visibility is unknown.`
+        : `Cross-scope copy of '${p.sharedTerms[0]}' across scopes '${p.left.scope}' ('${p.left.id}') and '${p.right.scope}' ('${p.right.id}'); simultaneous visibility is unknown.`,
       location: p.evidence[0]?.location,
       evidence: p.evidence,
       meta: {
         relation: p.relation,
         leftScope: p.left.scope,
         rightScope: p.right.scope,
+        leftPlatform: p.left.platform,
+        rightPlatform: p.right.platform,
         sourceSkill: p.left.id,
         targetSkill: p.right.id,
         sourceEntry: p.left.entryFile,
@@ -128,8 +133,8 @@ export const conflictCollaborationObservationRule: CollectionRuleDefinition = {
   defaultSeverity: "P3",
   summary:
     "Detected intentional collaboration between sibling skills (observation only).",
-  run({ skills, config }) {
-    const pairs = analyzeSkillOverlaps(skills).filter(
+  run({ skills, config, getOverlaps }) {
+    const pairs = (getOverlaps?.() ?? analyzeSkillOverlaps(skills)).filter(
       (p) => p.relation === "intentional-collaboration"
     );
     return pairs.map((p): Finding => ({

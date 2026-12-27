@@ -209,12 +209,15 @@ export type ScanCompleteness = "complete" | "incomplete" | "failed";
 
 export type ScanOutcome =
   | "pass"
+  | "empty"
   | "needs-review"
   | "needs-fix"
   | "incomplete"
   | "error";
 
 export interface SkillSummary {
+  /** Relative load group, interpreted together with platform. */
+  scope?: string;
   reference?: HermesReference;
   plugin?: PluginInfo;
   id: string;
@@ -228,6 +231,8 @@ export interface SkillSummary {
 }
 
 export interface ScanSummary {
+  /** Present only if overlap analysis ran. Counts pairs of parsed entries. */
+  conflictPairs?: { sameScope: number; crossScope: number };
   skillsTotal: number;
   skillsParsed: number;
   skillsWithErrors: number;
@@ -239,6 +244,8 @@ export interface ScanSummary {
 }
 
 export interface ScanReport {
+  /** Public discovery diagnostics omit filesystem exception text. */
+  discoveryErrors?: Array<{ code: string; path: string }>;
   schemaVersion: string;
   toolVersion: string;
   ruleSetVersion: string;

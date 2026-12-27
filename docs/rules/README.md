@@ -30,6 +30,7 @@ Run `node dist/cli/bin.js explain REF001` with the relevant rule ID for rational
 
 ## How to interpret static checks
 
+- [Conflict scope](../PLATFORM-COMPATIBILITY.md#conflict-scope) uses both the platform and the collection path. `CONFLICT002` compares trigger descriptions only within that group. Duplicate names across groups are reported as `CONFLICT003`. The four rules share one pair analysis per scan. Setting `rules.CONFLICT002.options.similarityThreshold` changes the trigger threshold from its default of `0.35` before display rounding.
 - `STRUCT005` compares names case-sensitively. In `report/1.2.3/SKILL.md`, the expected slug is `report`. This exception requires three numeric version components without leading zeros. A mismatched slug or a directory such as `latest` still triggers the rule.
 - `REF001` resolves local files and directories from the discovery inventory. A trailing slash requires a directory. Linking a directory leaves its contents eligible for individual orphan checks.
 - For a link such as `guide.md?view=raw#usage`, SkillPeel checks `guide.md` and retains the original link in the report. It recognizes simple `key=value` pairs separated by `&`. Ambiguous forms such as `guide-?.md`, `guide.md?raw` and templated queries remain dynamic (`REF005`).

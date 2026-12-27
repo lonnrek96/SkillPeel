@@ -40,6 +40,18 @@ node dist/cli/bin.js conflicts examples/skills
 
 使用 `--baseline` 比對時，請將 `--snapshot-out` 和 `--cache` 存到基準檔以外的位置。若輸出直接或透過連結指向基準檔，工具會在寫入前停止，退出碼為 `2`。
 
+`conflicts` 會列出同範圍及跨範圍的配對數。只有[目錄範圍和平台](../PLATFORM-COMPATIBILITY.md#conflict-scope)都相同的技能才會比對觸發條件。若同範圍為 0 組，就沒有符合這項比對條件的配對。
+
+若掃描完成後沒找到技能，也沒有其他發現，預設會顯示「未找到技能」，退出碼仍為 `0`。在 CI 建議加上 `--fail-on-empty`。這樣即使有基準檔，掃不到技能也會回傳 `2`。
+
+```sh
+node dist/cli/bin.js scan skills --fail-on-empty --format sarif > report.sarif
+```
+
+`scan`、`conflicts` 和 `snapshot` 都支援這個選項，也可以在設定檔寫入 `{"failOnEmpty": true}`。檢查單一技能請用 `check`，缺少入口檔時會回報 `STRUCT001`。
+
+HTML 會列出略過、失敗或未完成的原因。讀取 JSON 時請核對 `discoveryKind` 和 `completeness`。讀取 SARIF 時請看 `runs[0].invocations[0]` 裡的 `executionSuccessful`、`properties.outcome` 和 `toolExecutionNotifications`。只看空的 `results` 無法判斷掃描是否完成。
+
 ## 5. 檢查外掛與單獨移植
 
 ```sh

@@ -63,6 +63,7 @@ Options:
       --snapshot-out <file>               Write scan snapshot JSON to file
       --baseline <file>                   Compare with a snapshot kept separate from outputs
       --fail-on-new-only                  With --baseline, block only on new P0/P1 defects
+      --fail-on-empty                     Exit 2 if scan, conflicts or snapshot finds no skills
       --cache <file>                      Use incremental scan cache file
       --strict                            Use standalone checks without plugin or installer hints
       --plugin-root <dir>                 Include plugin context for one skill under <dir>/skills
@@ -70,7 +71,7 @@ Options:
   -v, --version                           Show version
 
 Exit codes:
-  0  Pass or advisory/review items only (scan complete)
+  0  Complete, advisory/review only, or empty without --fail-on-empty
   1  Confirmed P0/P1 defects found (scan complete)
   2  Incomplete scan, unreadable target, invalid config/baseline, rule error, or invalid CLI usage
 `;
@@ -123,6 +124,7 @@ export function runCli(
         "snapshot-out": { type: "string" },
         baseline: { type: "string" },
         "fail-on-new-only": { type: "boolean", default: false },
+        "fail-on-empty": { type: "boolean" },
         cache: { type: "string" },
         strict: { type: "boolean" },
         "plugin-root": { type: "string" },
@@ -148,6 +150,11 @@ export function runCli(
   }
 
   const [command, arg1, arg2, ...extraPositionals] = parsed.positionals;
+  const failOnEmpty = parsed.values["fail-on-empty"] === true;
+  if (failOnEmpty && command !== "scan" && command !== "conflicts" && command !== "snapshot") {
+    io.stderr("Error: --fail-on-empty applies to scan, conflicts and snapshot.\n");
+    return EXIT_INCOMPLETE_OR_ERROR;
+  }
   const strict = parsed.values["strict"] === true;
   const rawPluginRoot = parsed.values["plugin-root"];
   const pluginRoot = typeof rawPluginRoot === "string" ? rawPluginRoot : undefined;
@@ -292,6 +299,7 @@ export function runCli(
     return EXIT_INCOMPLETE_OR_ERROR;
   }
 
+  if (failOnEmpty) config.failOnEmpty = true;
   const disabled = parsed.values["disable"];
   if (Array.isArray(disabled) && disabled.length > 0) {
     config.rules = { ...(config.rules ?? {}) };
@@ -356,18 +364,6 @@ export function runCli(
     ? inspectTargetWithCache(arg1, { ...discoveryOptions, cacheFile, config }).report
     : inspectTarget(arg1, { ...discoveryOptions, config });
 
-  if (command === "snapshot" || snapshotOut) {
-    const discovery = discoverTarget(arg1, discoveryOptions);
-    const snap = createSnapshot(report, enabledRuleIds, discovery);
-    if (snapshotOut) {
-      writeSnapshotFile(snapshotOut, snap);
-    }
-    if (command === "snapshot") {
-      io.stdout(JSON.stringify(snap, null, 2) + "\n");
-      return exitCodeForReport(report);
-    }
-  }
-
   let exitCode = exitCodeForReport(report);
   const failOnNewOnly = Boolean(parsed.values["fail-on-new-only"]);
 
@@ -387,6 +383,18 @@ export function runCli(
     } catch (err) {
       io.stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
       return EXIT_INCOMPLETE_OR_ERROR;
+    }
+  }
+
+  if (command === "snapshot" || snapshotOut) {
+    const discovery = discoverTarget(arg1, discoveryOptions);
+    const snap = createSnapshot(report, enabledRuleIds, discovery);
+    if (snapshotOut) {
+      writeSnapshotFile(snapshotOut, snap);
+    }
+    if (command === "snapshot") {
+      io.stdout(JSON.stringify(snap, null, 2) + "\n");
+      return exitCode;
     }
   }
 

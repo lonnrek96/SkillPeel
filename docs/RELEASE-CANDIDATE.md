@@ -1,6 +1,6 @@
 # Source alpha verification
 
-SkillPeel `0.1.0-alpha.1` uses rule set `0.2.2`. This GitHub source distribution is licensed under [Apache-2.0](../LICENSE). The package stays private in npm configuration to prevent accidental publication.
+SkillPeel `0.1.0-alpha.2` uses rule set `0.2.3` and scan report schema `0.2.0`. This GitHub source distribution is licensed under [Apache-2.0](../LICENSE). The package stays private in npm configuration to prevent accidental publication.
 
 ## Reproduce the checks
 
@@ -12,7 +12,7 @@ npm run typecheck
 npm test
 npm run test:fixtures
 npm run audit:privacy
-node dist/cli/bin.js scan skills
+node dist/cli/bin.js scan skills --fail-on-empty
 node dist/cli/bin.js scan examples/skills
 ```
 

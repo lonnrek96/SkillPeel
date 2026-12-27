@@ -32,7 +32,7 @@ jobs:
           if [ -f .skillpeel-baseline.json ]; then
             flags=(--baseline .skillpeel-baseline.json --fail-on-new-only)
           fi
-          node dist/cli/bin.js scan ./skills "${flags[@]}" --format sarif > skillpeel.sarif
+          node dist/cli/bin.js scan ./skills --fail-on-empty "${flags[@]}" --format sarif > skillpeel.sarif
 
       # Reports may contain excerpts. Remove this step for confidential scans.
       - name: Upload SARIF report

@@ -2,10 +2,10 @@
 
 Only formats verified by automated synthetic test cases in `tests/` are listed as **Verified**. Unverified or host-internal runtime behaviors are explicitly marked **Unknown** or **Unsupported**.
 
-| Platform | Entry File | Recognized Paths / Signals | Platform-Specific Fields | Visible Scope | Status |
+| Platform | Entry File | Recognized Paths / Signals | Platform-Specific Fields | Platform or source | Status |
 |---|---|---|---|---|---|
-| **Agent Skills (Core Spec)** | `SKILL.md` | Any skill directory containing `SKILL.md` | `name`, `description`, `license`, `compatibility`, `metadata` | Caller-supplied root (`local` or first-level scope) | Verified (synthetic fixtures) |
-| **OpenAI Codex** | `SKILL.md` (+ optional `agents/openai.yaml`) | `.codex/skills/`, `.agents/skills/`, or presence of `agents/openai.yaml` | `allowed-tools`, optional `agents/openai.yaml` metadata | `codex` (or root scope) | Verified (synthetic fixtures) |
+| **Agent Skills (Core Spec)** | `SKILL.md` | Any skill directory containing `SKILL.md` | `name`, `description`, `license`, `compatibility`, `metadata` | `agent-skills` | Verified (synthetic fixtures) |
+| **OpenAI Codex** | `SKILL.md` (+ optional `agents/openai.yaml`) | `.codex/skills/`, `.agents/skills/`, or presence of `agents/openai.yaml` | `allowed-tools`, optional `agents/openai.yaml` metadata | `codex` | Verified (synthetic fixtures) |
 | **Claude Code** | `SKILL.md` | `.claude/skills/` or Claude frontmatter fields | `allowed-tools`, `context`, `agent`, `model`, `user-invocable`, `disable-model-invocation`, `argument-hint`, `hooks` | `claude-code` | Verified (synthetic fixtures; platform fields not flagged as generic spec errors) |
 | **Cursor** | `SKILL.md` | `.cursor/skills/` or `globs`/`alwaysApply` | `globs`, `alwaysApply` | `cursor` | Verified for `SKILL.md`; `.mdc` and `.cursorrules` explicitly reported as **Unsupported** and not double-counted |
 | **Google Antigravity** | `SKILL.md` | `.agent/skills/`, `.gemini/config/skills/`, `.antigravity/` | `license`, `metadata`, `allowed-tools` | `antigravity` | Verified for `SKILL.md`; legacy `*.workflow.md` explicitly listed as **Unsupported** |
@@ -13,6 +13,14 @@ Only formats verified by automated synthetic test cases in `tests/` are listed a
 | **SkillHub Hermes export** | `<slug>.md` | Generated reference header and matching name, version and heading | `reference.kind`, `reference.name`, `reference.version` | Explicit parser input only | Verified reference classification |
 
 The opt-in `discoverSkillHubRegistry` API accepts a body-only `skill.md` when a regular sibling `skill.json` declares `entry` as `skill.md`, the directory version, and string fields `name` and `description`. Metadata findings point to the JSON keys. Body references retain their original Markdown line numbers. Inline YAML takes precedence, including any parse errors. The standard `SKILL.md` checker continues to require frontmatter.
+
+## Conflict scope
+
+A collection scan compares the platform and relative directory group together. Skills directly inside the same folder share a group. For example, scanning either `skills/` or its parent compares `skills/digest` with `skills/recap`. The group is shown relative to the scan target as `.` or `skills`, respectively.
+
+For nested layouts, the first folder below the collection groups related skills. For example, `local/a/report` and `local/b/report` are in the same group while `remote/b/report` is separate. A nested `skills/` directory or Git repository starts its own collection. SkillPeel uses the presence of a `.git` file or directory without reading its contents. A named host directory such as `.codex/skills/` takes precedence over shared frontmatter signals. Two projects with their own `.claude/skills/` directories remain separate.
+
+The JSON report includes each skill's `scope` and `platform`. When conflict analysis runs, `summary.conflictPairs` counts pairs of successfully parsed entries in the same group and platform (`sameScope`) and all other pairs (`crossScope`). These counts include pairs with no findings. Only same-scope pairs qualify for trigger overlap checks. These groups are inferred from the layout. If your host loads a different set, review its configuration before acting on a candidate.
 
 ## Plugin packages
 

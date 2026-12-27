@@ -48,10 +48,14 @@ Open `report.html` locally to filter findings by rule or severity. Reports may i
 | Find overlapping triggers | `node dist/cli/bin.js conflicts examples/skills` |
 | Estimate context usage | `node dist/cli/bin.js budget examples/skills` |
 | Get a machine-readable report | `node dist/cli/bin.js scan examples/skills --format json` |
-| Produce SARIF for CI | `node dist/cli/bin.js scan skills --format sarif > report.sarif` |
+| Require skills and produce SARIF for CI | `node dist/cli/bin.js scan skills --fail-on-empty --format sarif > report.sarif` |
 | Read a Traditional Chinese summary | `node dist/cli/bin.js scan examples/skills --lang zh-TW` |
 
 For a standard scan, exit code **0** means no blocking findings, **1** means a confirmed P0 or P1 finding, and **2** means an incomplete scan or an error. Review warnings and skipped files before relying on a report.
+
+An empty collection with no findings shows **NO SKILLS** and exits `0` by default. Use `--fail-on-empty` in CI to exit `2` if no skills were discovered. HTML and SARIF reports include scan diagnostics even when the findings list is empty.
+
+The `conflicts` command shows how many pairs share a [scope and platform](docs/PLATFORM-COMPATIBILITY.md#conflict-scope). A count of zero in the same scope means no pair qualified for trigger comparison.
 
 ## Check plugin skills
 
@@ -69,7 +73,7 @@ SkillPeel 能在本機檢查單一技能或整個技能庫，找出引用缺檔�
 
 ## Project
 
-**0.1.0-alpha.1** · [Tested environments and limits](docs/RELEASE-CANDIDATE.md) · [Changelog](CHANGELOG.md)
+**0.1.0-alpha.2** · [Tested environments and limits](docs/RELEASE-CANDIDATE.md) · [Changelog](CHANGELOG.md)
 
 - [Agent Skill instructions](skills/skillpeel/SKILL.md) · [CI example](examples/ci/github-actions-skillpeel.yml) · [JSON report schema](schemas/scan-report.schema.json)
 - [Compatibility policy](docs/COMPATIBILITY-POLICY.md) · [Dependencies](docs/DEPENDENCIES.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

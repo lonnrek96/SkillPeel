@@ -1,4 +1,5 @@
 import type { ScanReport } from "../core/model/types.js";
+import { getReportDiagnostics, relativeReportPath } from "./reportDiagnostics.js";
 
 export function escapeHtml(input: string): string {
   return input
@@ -14,13 +15,37 @@ export function escapeHtml(input: string): string {
  * All inspected text is strictly escaped so untrusted skill content renders only as plain text.
  */
 export function formatHtmlReport(report: ScanReport): string {
+  const { executionSuccessful, outcome, diagnostics } = getReportDiagnostics(report);
+  const target = escapeHtml(relativeReportPath(report.target) ?? ".");
+  const status = escapeHtml(outcome.toUpperCase());
+  const findingsUnavailable = outcome === "error" ? "The scan failed. Any findings shown are partial."
+    : "The scan was incomplete. Any findings shown are partial.";
+  const diagnosticsHtml = diagnostics.map(({ code, message, path, ruleId }) => {
+    const rule = ruleId ? ` Rule <code>${escapeHtml(ruleId)}</code>.` : "";
+    const location = path ? ` Location <code>${escapeHtml(path)}</code>.` : "";
+    return `    <li><code>${escapeHtml(code)}</code> ${escapeHtml(message)}${rule}${location}</li>`;
+  }).join("\n");
+  const diagnosticsSection = diagnosticsHtml ? `<section aria-labelledby="scan-diagnostics">
+  <h2 id="scan-diagnostics">Scan diagnostics</h2>
+  <ul>
+${diagnosticsHtml}
+  </ul>
+</section>` : "";
+  const conflictPairs = report.summary.conflictPairs;
+  const conflicts = conflictPairs
+    ? `<div class="meta">Conflict pairs · Same scope: ${escapeHtml(String(conflictPairs.sameScope))} · Cross scope: ${escapeHtml(String(conflictPairs.crossScope))}</div>`
+    : "";
+  const emptyFindings = !executionSuccessful ? "No findings were recorded before the scan stopped."
+    : outcome === "empty" ? "No skills were inspected."
+    : "No findings.";
   const ruleIds = Array.from(new Set(report.findings.map((f) => f.ruleId))).sort();
 
   const rowsHtml = report.findings
     .map((f) => {
-      const loc = f.location
-        ? `${f.location.file}:${f.location.line}${f.location.column && f.location.column > 1 ? `:${f.location.column}` : ""}`
-        : f.skillId ?? "-";
+      const file = relativeReportPath(f.location?.file);
+      const loc = f.location && file
+        ? `${file}:${f.location.line}${f.location.column && f.location.column > 1 ? `:${f.location.column}` : ""}`
+        : relativeReportPath(f.skillId) ?? "-";
       const snippet = f.location?.snippet
         ? `<pre class="snippet">${escapeHtml(f.location.snippet)}</pre>`
         : "";
@@ -45,7 +70,7 @@ export function formatHtmlReport(report: ScanReport): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SkillPeel Report — ${escapeHtml(report.target)}</title>
+<title>SkillPeel Report — ${target}</title>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem; color: #1f2937; background: #f9fafb; }
   header { margin-bottom: 1.5rem; }
@@ -65,8 +90,11 @@ export function formatHtmlReport(report: ScanReport): string {
 <body>
 <header>
   <h1>SkillPeel Report</h1>
-  <div class="meta">Target: <code>${escapeHtml(report.target)}</code> · Skills: ${report.summary.skillsTotal} · Findings: <strong id="total-count">${report.summary.findingsTotal}</strong> · Outcome: <strong>${escapeHtml(report.outcome.toUpperCase())}</strong></div>
+  <div class="meta">Target: <code>${target}</code> · Skills: ${escapeHtml(String(report.summary.skillsTotal))} · Findings: <strong id="total-count">${escapeHtml(String(report.summary.findingsTotal))}</strong> · Outcome: <strong>${status}</strong></div>
+  ${conflicts}
 </header>
+${executionSuccessful ? "" : `<p><strong>${findingsUnavailable}</strong></p>`}
+${diagnosticsSection}
 <div class="controls">
   <label>Severity:
     <select id="sev-filter">
@@ -89,7 +117,7 @@ export function formatHtmlReport(report: ScanReport): string {
     <tr><th>Severity</th><th>Rule</th><th>Location</th><th>Details</th></tr>
   </thead>
   <tbody id="findings-body">
-    ${rowsHtml || '<tr><td colspan="4">No findings.</td></tr>'}
+    ${rowsHtml || `<tr><td colspan="4">${emptyFindings}</td></tr>`}
   </tbody>
 </table>
 <script>

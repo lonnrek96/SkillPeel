@@ -17,12 +17,17 @@ import {
   type ResolvedRuleConfig,
   type SkillPeelConfig
 } from "../config/config.js";
-import { compareCodepoint } from "../utils/paths.js";
+import { compareCodepoint, sanitizeTargetLabel } from "../utils/paths.js";
+import {
+  analyzeCollectionOverlaps,
+  similarityThreshold,
+  type SkillOverlapPair
+} from "../analysis/overlapAnalyzer.js";
 import { assignStableFingerprints } from "../tracking/fingerprint.js";
 
-export const SCHEMA_VERSION = "0.1.0";
-export const TOOL_VERSION = "0.1.0-alpha.1";
-export const RULE_SET_VERSION = "0.2.2";
+export const SCHEMA_VERSION = "0.2.0";
+export const TOOL_VERSION = "0.1.0-alpha.2";
+export const RULE_SET_VERSION = "0.2.3";
 
 const SEVERITY_RANK: Record<Severity, number> = {
   P0: 0,
@@ -48,6 +53,8 @@ export interface SkillRuleContext {
 }
 
 export interface CollectionRuleContext {
+  /** Lazy, shared only by collection rules in the current engine run. */
+  getOverlaps?: () => SkillOverlapPair[];
   skills: SkillRecord[];
   discovery: DiscoveryResult;
   config: ResolvedRuleConfig;
@@ -128,10 +135,20 @@ export class RuleEngine {
   }
 
   run(discovery: DiscoveryResult, config?: SkillPeelConfig): ScanReport {
-    const findings: Finding[] = [];
+    let findings: Finding[] = [];
     const ruleErrors: RuleExecutionError[] = [];
 
     const orderedRules = this.listRules();
+    let overlaps: ReturnType<typeof analyzeCollectionOverlaps> | undefined;
+    const getOverlaps = (): SkillOverlapPair[] => {
+      if (!overlaps) {
+        const trigger = this.getRule("CONFLICT002");
+        const settings = trigger && resolveRuleConfig(trigger.id, trigger.defaultSeverity, config);
+        const threshold = similarityThreshold(settings?.enabled ? settings.options : {});
+        overlaps = analyzeCollectionOverlaps(discovery.skills, threshold);
+      }
+      return overlaps.pairs;
+    };
 
     const ignorePrefixes = config?.ignorePaths ?? [];
     const isIgnored = (finding: Finding): boolean => {
@@ -185,6 +202,7 @@ export class RuleEngine {
         try {
           const emitted = rule.run({
             skills: discovery.skills,
+            getOverlaps,
             discovery,
             config: resolved
           });
@@ -210,9 +228,7 @@ export class RuleEngine {
     }
 
     findings.sort(compareFindings);
-    const fingerprintedFindings = assignStableFingerprints(findings);
-    findings.length = 0;
-    findings.push(...fingerprintedFindings);
+    findings = assignStableFingerprints(findings);
     ruleErrors.sort(
       (a, b) =>
         compareCodepoint(a.ruleId, b.ruleId) ||
@@ -220,7 +236,9 @@ export class RuleEngine {
         compareCodepoint(a.message, b.message)
     );
 
-    const hasDiscoveryFailure = discovery.errors.length > 0;
+    const discoveryErrors = discovery.errors.map(({ code, path }) => ({
+      code, path: sanitizeTargetLabel(path)
+    }));
     const hasUnreadableSkip = discovery.skipped.some(
       (s) => s.reason === "unreadable"
     );
@@ -229,7 +247,7 @@ export class RuleEngine {
     );
 
     let completeness: ScanCompleteness = "complete";
-    if (hasDiscoveryFailure) {
+    if (discoveryErrors.length > 0) {
       completeness = "failed";
     } else if (
       ruleErrors.length > 0 ||
@@ -237,6 +255,9 @@ export class RuleEngine {
       hasUnreadableSkill
     ) {
       completeness = "incomplete";
+    } else if (discovery.kind === "empty" && config?.failOnEmpty) {
+      discoveryErrors.push({ code: "no-skills", path: discovery.targetLabel });
+      completeness = "failed";
     }
 
     const bySeverity: Record<Severity, number> = {
@@ -247,6 +268,7 @@ export class RuleEngine {
     };
     let needsReviewCount = 0;
     let hasBlockingDefect = false;
+    const perSkill = new Map<string, { findingCount: number; errorCount: number }>();
 
     for (const f of findings) {
       bySeverity[f.severity] += 1;
@@ -258,11 +280,16 @@ export class RuleEngine {
       ) {
         needsReviewCount += 1;
       }
-      if (
+      const blocking = (
         (f.severity === "P0" || f.severity === "P1") &&
         (f.confidence === "confirmed" || f.confidence === "likely")
-      ) {
-        hasBlockingDefect = true;
+      );
+      if (blocking) hasBlockingDefect = true;
+      if (f.skillId !== undefined) {
+        const counts = perSkill.get(f.skillId) ?? { findingCount: 0, errorCount: 0 };
+        counts.findingCount += 1;
+        if (blocking) counts.errorCount += 1;
+        perSkill.set(f.skillId, counts);
       }
     }
 
@@ -275,15 +302,12 @@ export class RuleEngine {
       outcome = "needs-fix";
     } else if (findings.length > 0) {
       outcome = "needs-review";
+    } else if (discovery.kind === "empty") {
+      outcome = "empty";
     }
 
     const skillsSummary: SkillSummary[] = discovery.skills.map((skill) => {
-      const skillFindings = findings.filter((f) => f.skillId === skill.id);
-      const skillErrors = skillFindings.filter(
-        (f) =>
-          (f.severity === "P0" || f.severity === "P1") &&
-          (f.confidence === "confirmed" || f.confidence === "likely")
-      );
+      const counts = perSkill.get(skill.id);
       const nameVal = skill.frontmatter.data?.["name"];
       return {
         id: skill.id,
@@ -292,10 +316,11 @@ export class RuleEngine {
         name: typeof nameVal === "string" ? nameVal : null,
         entryFile: skill.entryFile,
         platform: skill.platform,
+        scope: skill.scope,
         parseStatus: skill.parseStatus,
         resourceCount: skill.resources.length,
-        findingCount: skillFindings.length,
-        errorCount: skillErrors.length
+        findingCount: counts?.findingCount ?? 0,
+        errorCount: counts?.errorCount ?? 0
       };
     });
 
@@ -311,9 +336,11 @@ export class RuleEngine {
       mode: discovery.mode,
       target: discovery.targetLabel,
       discoveryKind: discovery.kind,
+      ...(discoveryErrors.length > 0 && { discoveryErrors }),
       completeness,
       outcome,
       summary: {
+        ...(overlaps && { conflictPairs: overlaps.counts }),
         skillsTotal: discovery.skills.length,
         skillsParsed,
         skillsWithErrors,
@@ -325,7 +352,14 @@ export class RuleEngine {
       },
       skills: skillsSummary,
       findings,
-      skipped: discovery.skipped,
+      // Filesystem exceptions can include absolute paths, even on a broken
+      // symlink. Keep those details internal to the discovery API.
+      skipped: discovery.skipped.map((entry) => {
+        if (entry.reason === "unreadable") return { ...entry, detail: "Unable to read entry." };
+        if (entry.reason === "broken-symlink") return { ...entry, detail: "Unable to resolve symbolic link." };
+        if (entry.reason === "symlink-cycle") return { ...entry, detail: "Skipped a cycle or a previously visited directory." };
+        return entry;
+      }),
       ruleErrors
     };
   }

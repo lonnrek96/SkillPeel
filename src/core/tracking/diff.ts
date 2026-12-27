@@ -41,6 +41,24 @@ function majorMinor(version: string): string {
   return `${parts[0] ?? "0"}.${parts[1] ?? "0"}`;
 }
 
+// CONFLICT001 and CONFLICT003 include the inferred scope label in their
+// display text. A more precise label alone must not resolve an old duplicate
+// and introduce it again. Keep the relation, both entries and declared names
+// in the identity so a reclassification, rename or different pair still counts.
+function findingKeyFor(snapshot: SkillPeelSnapshot) {
+  const names = new Map(snapshot.skills.map(skill => [skill.id, skill.name]));
+  return (finding: Finding): string | undefined => {
+    const { ruleId, fingerprint, meta } = finding;
+    if (!fingerprint || (ruleId !== "CONFLICT001" && ruleId !== "CONFLICT003")) return fingerprint;
+    const left = meta?.["sourceSkill"];
+    const right = meta?.["targetSkill"];
+    if (typeof left !== "string" || typeof right !== "string" || !names.has(left) || !names.has(right)) {
+      return fingerprint;
+    }
+    return JSON.stringify([ruleId, left, names.get(left), right, names.get(right)]);
+  };
+}
+
 /**
  * Compare two snapshots (SP-29):
  * - Separates added, resolved, persisting, and incomparable findings.
@@ -70,14 +88,10 @@ export function diffSnapshots(
   const afterEnabled = new Set(after.enabledRules);
   const afterSkillIds = new Set(after.skills.map((s) => s.id));
 
-  const beforeByFp = new Map<string, Finding>();
-  for (const f of before.findings) {
-    if (f.fingerprint) beforeByFp.set(f.fingerprint, f);
-  }
-  const afterByFp = new Map<string, Finding>();
-  for (const f of after.findings) {
-    if (f.fingerprint) afterByFp.set(f.fingerprint, f);
-  }
+  const beforeKey = findingKeyFor(before);
+  const afterKey = findingKeyFor(after);
+  const beforeKeys = new Set(before.findings.map(beforeKey));
+  const afterKeys = new Set(after.findings.map(afterKey));
 
   const added: Finding[] = [];
   const persisting: Finding[] = [];
@@ -85,7 +99,7 @@ export function diffSnapshots(
   const incomparable: IncomparableItem[] = [];
 
   for (const f of after.findings) {
-    if (f.fingerprint && beforeByFp.has(f.fingerprint)) {
+    if (f.fingerprint && beforeKeys.has(afterKey(f))) {
       persisting.push(f);
     } else {
       added.push(f);
@@ -93,7 +107,7 @@ export function diffSnapshots(
   }
 
   for (const f of before.findings) {
-    if (f.fingerprint && afterByFp.has(f.fingerprint)) {
+    if (f.fingerprint && afterKeys.has(beforeKey(f))) {
       continue;
     }
     if (!afterEnabled.has(f.ruleId)) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-alpha.2 · 2026-12-27
+
+Rule set `0.2.3` compares sibling skills in the same collection and platform. Project boundaries and platform differences separate copies. Previously missed overlaps can now appear, and a changed scope can affect the fingerprint of a duplicate-name finding.
+
+- The four conflict rules share one analysis per run, including the configured `CONFLICT002` threshold. Each skill's trigger text is analyzed once.
+- Scans with no skills and no findings show `NO SKILLS` and still exit `0`. Use `--fail-on-empty` or `"failOnEmpty": true` to require at least one skill.
+- HTML reports explain failures, skipped paths and incomplete checks. SARIF includes invocation status and diagnostic notifications separately from rule results.
+- Scans distinguish inaccessible link targets from broken links. A denied read leaves the scan incomplete, including when reusing a cache.
+- Snapshot comparisons recognize unchanged duplicate-name pairs across scope label changes. The `snapshot` command checks the supplied baseline before writing its output.
+- Scan report schema `0.2.0` adds `discoveryErrors`, `skills[].scope` and `summary.conflictPairs`. Consumers of reports and snapshots that enumerate outcomes should accept `empty`. Existing baselines remain readable.
+
 ## 0.1.0-alpha.1 · 2026-12-27
 
 ### Fixed

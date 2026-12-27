@@ -61,9 +61,15 @@ export function areTriggersMutuallyExclusive(
   leftDesc: string,
   rightDesc: string
 ): boolean {
-  const left = analyzeTriggerConditions(leftDesc);
-  const right = analyzeTriggerConditions(rightDesc);
+  return mutuallyExclusiveConditions(
+    analyzeTriggerConditions(leftDesc), analyzeTriggerConditions(rightDesc)
+  );
+}
 
+export function mutuallyExclusiveConditions(
+  left: TriggerAnalysis,
+  right: TriggerAnalysis
+): boolean {
   const leftNeg = new Set(left.negativeTerms);
   const rightNeg = new Set(right.negativeTerms);
 

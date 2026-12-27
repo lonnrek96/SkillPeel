@@ -30,6 +30,20 @@ Create the missing file inside a copy of `examples/skills`, re-run `scan`, and c
 
 ## 4. Snapshots, Baselines & CI Gate
 
+For CI, require at least one skill in the target directory.
+
+```sh
+node dist/cli/bin.js scan skills --fail-on-empty --format sarif > report.sarif
+```
+
+Without this option, a complete scan with no skills and no findings displays `NO SKILLS` and exits `0`. Use `--fail-on-empty` on `scan`, `conflicts` or `snapshot` to exit `2` instead, even with a baseline. The configuration equivalent is `{"failOnEmpty": true}`. Use `check` for a single skill directory where a missing entry is a `STRUCT001` defect.
+
+For automation, check `discoveryKind` and `completeness` in JSON. In SARIF, inspect `runs[0].invocations[0]` for `executionSuccessful`, `properties.outcome` and `toolExecutionNotifications`. A completed scan can still find defects. An empty `results` list alone does not establish success.
+
+Run `node dist/cli/bin.js conflicts skills` to see pair counts. Only skills with the same [scope and platform](../PLATFORM-COMPATIBILITY.md#conflict-scope) qualify for trigger overlap checks.
+
+To compare against a saved baseline, run the following commands.
+
 ```sh
 node dist/cli/bin.js snapshot examples/skills --snapshot-out baseline.json
 node dist/cli/bin.js scan examples/skills --baseline baseline.json --fail-on-new-only

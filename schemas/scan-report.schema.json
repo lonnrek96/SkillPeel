@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skillpeel.dev/schemas/scan-report-0.1.0.schema.json",
+  "$id": "https://skillpeel.dev/schemas/scan-report-0.2.0.schema.json",
   "title": "SkillPeel ScanReport",
   "type": "object",
   "additionalProperties": false,
@@ -34,9 +34,21 @@
         "unreadable-target"
       ]
     },
+    "discoveryErrors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "path"],
+        "properties": {
+          "code": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "completeness": { "enum": ["complete", "incomplete", "failed"] },
     "outcome": {
-      "enum": ["pass", "needs-review", "needs-fix", "incomplete", "error"]
+      "enum": ["pass", "empty", "needs-review", "needs-fix", "incomplete", "error"]
     },
     "summary": {
       "type": "object",
@@ -51,6 +63,15 @@
         "ruleErrorsCount"
       ],
       "properties": {
+        "conflictPairs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sameScope", "crossScope"],
+          "properties": {
+            "sameScope": { "type": "integer", "minimum": 0 },
+            "crossScope": { "type": "integer", "minimum": 0 }
+          }
+        },
         "skillsTotal": { "type": "integer", "minimum": 0 },
         "skillsParsed": { "type": "integer", "minimum": 0 },
         "skillsWithErrors": { "type": "integer", "minimum": 0 },
@@ -85,6 +106,7 @@
           "errorCount"
         ],
         "properties": {
+          "scope": { "type": "string" },
           "reference": {
             "type": "object",
             "additionalProperties": false,

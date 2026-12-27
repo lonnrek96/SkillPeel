@@ -7,6 +7,8 @@ interface LocaleLabels {
   findingsCount: (n: number) => string;
   itemsNeedReview: (n: number) => string;
   noSkillsFound: (target: string) => string;
+  conflictPairs: (same: number, cross: number) => string;
+  discoveryErrorsHeader: string;
   skillsHeader: string;
   findingsHeader: string;
   skippedHeader: string;
@@ -25,6 +27,8 @@ const LOCALES: Record<ReportLocale, LocaleLabels> = {
     findingsCount: (n) => `${n} ${n === 1 ? "finding" : "findings"}`,
     itemsNeedReview: (n) => `${n} ${n === 1 ? "item" : "items"} need review`,
     noSkillsFound: (target) => `No SKILL.md files found under '${target}'.`,
+    conflictPairs: (same, cross) => `Conflict pairs: ${same} same scope, ${cross} across scopes`,
+    discoveryErrorsHeader: "Discovery errors:",
     skillsHeader: "Skills:",
     findingsHeader: "Findings:",
     skippedHeader: "Skipped:",
@@ -36,6 +40,7 @@ const LOCALES: Record<ReportLocale, LocaleLabels> = {
     statusNotes: (n) => `${n} note(s)`,
     outcomes: {
       pass: "PASS",
+      empty: "NO SKILLS",
       "needs-review": "NEEDS REVIEW",
       "needs-fix": "NEEDS FIX",
       incomplete: "INCOMPLETE",
@@ -47,6 +52,8 @@ const LOCALES: Record<ReportLocale, LocaleLabels> = {
     findingsCount: (n) => `${n} 筆發現`,
     itemsNeedReview: (n) => `${n} 筆待審查`,
     noSkillsFound: (target) => `在 '${target}' 下未找到 SKILL.md。`,
+    conflictPairs: (same, cross) => `衝突比對：同範圍 ${same} 組，跨範圍 ${cross} 組`,
+    discoveryErrorsHeader: "探索錯誤：",
     skillsHeader: "技能清單：",
     findingsHeader: "發現項目：",
     skippedHeader: "略過項目：",
@@ -58,6 +65,7 @@ const LOCALES: Record<ReportLocale, LocaleLabels> = {
     statusNotes: (n) => `${n} 項提醒`,
     outcomes: {
       pass: "通過 (PASS)",
+      empty: "未找到技能 (NO SKILLS)",
       "needs-review": "待審查 (NEEDS REVIEW)",
       "needs-fix": "需修正 (NEEDS FIX)",
       incomplete: "未完成 (INCOMPLETE)",
@@ -93,9 +101,19 @@ export function formatTerminalReport(
     parts.push(t.itemsNeedReview(report.summary.needsReviewCount));
   }
   lines.push(parts.join(" · "));
+  const pairs = report.summary.conflictPairs;
+  if (pairs && report.summary.skillsTotal > 1) {
+    lines.push(t.conflictPairs(pairs.sameScope, pairs.crossScope));
+  }
 
   if (report.discoveryKind === "empty") {
     lines.push(t.noSkillsFound(report.target));
+  }
+  if (report.discoveryErrors?.length) {
+    lines.push("", t.discoveryErrorsHeader);
+    for (const err of report.discoveryErrors) {
+      lines.push(`  - ${err.path} (${err.code})`);
+    }
   }
 
   if (report.skills.length > 0) {

@@ -24,6 +24,14 @@ import {
 const DEFAULT_IGNORED_DIRS = new Set([".git", "node_modules"]);
 const SKILL_ENTRY_FILENAME = "SKILL.md";
 
+/** A missing link target is a normal skip. Unresolved permissions or I/O
+ * errors mean that the scan could not establish what was there. */
+export function linkFailureReason(error: unknown): "broken-symlink" | "symlink-cycle" | "unreadable" {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  if (code === "ELOOP") return "symlink-cycle";
+  return code === "ENOENT" || code === "ENOTDIR" ? "broken-symlink" : "unreadable";
+}
+
 export interface DiscoverOptions {
   mode: "check" | "scan";
   /** Enforce standalone portability even for packages or source installers. */
@@ -106,10 +114,13 @@ function collectResources(
     entries.sort((a, b) => compareCodepoint(a.name, b.name));
 
     for (const entry of entries) {
+      // loadSkillAtDirectory checks this entry separately, including bad
+      // symlinks. Reporting it again as a resource doubles the skip count.
+      if (dirPath === skillRootReal && entry.name === SKILL_ENTRY_FILENAME) continue;
       const fullPath = path.join(dirPath, entry.name);
       const relFromScan = toRelativePosix(scanRootReal, fullPath);
 
-      if (entry.isDirectory() && ignoredDirs.has(entry.name)) {
+      if (ignoredDirs.has(entry.name) && (entry.isDirectory() || entry.name === ".git")) {
         continue;
       }
 
@@ -120,7 +131,7 @@ function collectResources(
         } catch (err) {
           skipped.push({
             path: relFromScan,
-            reason: "broken-symlink",
+            reason: linkFailureReason(err),
             detail: err instanceof Error ? err.message : String(err)
           });
           continue;
@@ -159,9 +170,6 @@ function collectResources(
         }
         if (targetStat.isFile()) {
           const skillRel = toRelativePosix(skillRootReal, fullPath);
-          if (skillRel === SKILL_ENTRY_FILENAME) {
-            continue;
-          }
           resources.push({
             relativePath: relFromScan,
             skillRelativePath: skillRel,
@@ -201,9 +209,6 @@ function collectResources(
 
       if (entry.isFile()) {
         const skillRel = toRelativePosix(skillRootReal, fullPath);
-        if (skillRel === SKILL_ENTRY_FILENAME) {
-          continue;
-        }
         let sizeBytes = 0;
         let readable = true;
         let readError: string | undefined;
@@ -301,7 +306,7 @@ function loadSkillAtDirectory(
       const detail = err instanceof Error ? err.message : String(err);
       skipped.push({
         path: entryRelPath,
-        reason: "broken-symlink",
+        reason: linkFailureReason(err),
         detail
       });
       return makeUnreadableSkill({
@@ -310,7 +315,7 @@ function loadSkillAtDirectory(
         rootRelativePath,
         entryFile: entryRelPath,
         code: "unreadable-entry",
-        message: `SKILL.md is a broken symlink: ${detail}`,
+        message: `Cannot resolve SKILL.md symlink: ${detail}`,
         resources
       });
     }
@@ -353,9 +358,6 @@ function loadSkillAtDirectory(
     });
   }
 
-  const firstSegment =
-    rootRelativePath === "." ? "local" : rootRelativePath.split("/")[0] ?? "local";
-
   const parsed = parseSkillDocument({
     id,
     dirName,
@@ -363,7 +365,6 @@ function loadSkillAtDirectory(
     entryFile: entryRelPath,
     content,
     platform: "agent-skills",
-    scope: firstSegment,
     directories,
     resources
   });
@@ -414,10 +415,7 @@ export function discoverTarget(
     resolvedTarget = fs.realpathSync(targetPath);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    const code =
-      err && typeof err === "object" && "code" in err && err.code === "EACCES"
-        ? "unreadable-target"
-        : "missing-target";
+    const code = linkFailureReason(err) === "broken-symlink" ? "missing-target" : "unreadable-target";
     errors.push({
       code,
       message: `Unable to access target '${targetLabel}': ${detail}`,
@@ -556,6 +554,8 @@ export function discoverTarget(
   const skills: SkillRecord[] = [];
   const visitedDirs = new Set<string>([rootRealPath]);
 
+  const projectRoots = new Set<string>();
+
   function walkCollection(dirPath: string): void {
     const check = hasExactSkillEntry(dirPath);
     if (check.error) {
@@ -567,6 +567,11 @@ export function discoverTarget(
       return;
     }
 
+    // Recognize repository boundaries by the marker alone, without reading
+    // its contents. A repository can itself be a standalone skill.
+    if (check.entries?.some((entry) => entry.name === ".git")) {
+      projectRoots.add(toRelativePosix(rootRealPath, dirPath));
+    }
     if (check.exists) {
       const skill = loadSkillAtDirectory(dirPath, rootRealPath, ignoredDirs, skipped, options.strict === true);
       if (!options.strict) {
@@ -604,7 +609,7 @@ export function discoverTarget(
         } catch (err) {
           skipped.push({
             path: childRel,
-            reason: "broken-symlink",
+            reason: linkFailureReason(err),
             detail: err instanceof Error ? err.message : String(err)
           });
           continue;
@@ -671,6 +676,11 @@ export function discoverTarget(
   }
 
   walkCollection(rootRealPath);
+  // Assign scopes after traversal so a symlink visited first cannot change
+  // the project boundary. Platform is compared separately by the analyzer.
+  for (const skill of skills) {
+    skill.scope = collectionScope(skill.rootRelativePath, projectRoots);
+  }
   skills.sort((a, b) => compareCodepoint(a.id, b.id));
   skipped.sort((a, b) => compareCodepoint(a.path, b.path));
 
@@ -683,4 +693,17 @@ export function discoverTarget(
     skipped,
     errors
   };
+}
+
+function collectionScope(relativePath: string, projectRoots: Set<string>): string {
+  if (projectRoots.has(relativePath)) return relativePath;
+  const parents = relativePath.split("/").slice(0, -1);
+  // Direct siblings share a collection. For nested layouts, keep the first
+  // group under the closest project or skills/ root, plus its full prefix.
+  for (let i = parents.length - 1; i >= 0; i--) {
+    if (parents[i] === "skills" || projectRoots.has(parents.slice(0, i + 1).join("/"))) {
+      return parents.slice(0, i + 2).join("/");
+    }
+  }
+  return parents[0] ?? ".";
 }

@@ -1,6 +1,6 @@
 import type { EvidenceItem, SkillRecord } from "../model/types.js";
 import { compareCodepoint } from "../utils/paths.js";
-import { areTriggersMutuallyExclusive } from "./triggerAnalyzer.js";
+import { analyzeTriggerConditions, mutuallyExclusiveConditions } from "./triggerAnalyzer.js";
 
 export type OverlapRelation =
   | "same-scope-same-name"
@@ -153,37 +153,53 @@ function buildPairEvidence(left: SkillRecord, right: SkillRecord): EvidenceItem[
   return items;
 }
 
-function mentionsOtherSkill(text: string, otherName: string): boolean {
-  if (!otherName || otherName.length < 2) return false;
+function mentionPattern(otherName: string): RegExp | undefined {
+  if (otherName.length < 2) return undefined;
   const escaped = otherName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(?:^|[^a-zA-Z0-9_-])${escaped}(?:$|[^a-zA-Z0-9_-])`, "i");
-  return re.test(text);
+  return new RegExp(`(?:^|[^a-zA-Z0-9_-])${escaped}(?:$|[^a-zA-Z0-9_-])`, "i");
+}
+
+const DEFAULT_SIMILARITY = 0.35;
+
+export function similarityThreshold(options: Record<string, unknown>): number {
+  const value = options["similarityThreshold"];
+  return typeof value === "number" ? value : DEFAULT_SIMILARITY;
 }
 
 export function analyzeSkillOverlaps(
   skills: SkillRecord[],
-  similarityThreshold = 0.35
+  threshold = DEFAULT_SIMILARITY
 ): SkillOverlapPair[] {
+  return analyzeCollectionOverlaps(skills, threshold).pairs;
+}
+
+export function analyzeCollectionOverlaps(skills: SkillRecord[], threshold: number) {
   const ordered = skills
     .filter((s) => s.entryFile !== null && s.parseStatus === "ok")
-    .slice()
-    .sort((a, b) => compareCodepoint(a.id, b.id));
+    .sort((a, b) => compareCodepoint(a.id, b.id))
+    .map((skill) => {
+      const name = getSkillName(skill) ?? skill.dirName;
+      const description = getSkillDescription(skill);
+      return {
+        skill, name, description,
+        pattern: mentionPattern(name),
+        exclusions: extractExclusionClauses(description),
+        conditions: analyzeTriggerConditions(description),
+        features: extractOverlapFeatures(description)
+      };
+    });
 
   const pairs: SkillOverlapPair[] = [];
+  const counts = { sameScope: 0, crossScope: 0 };
 
   for (let i = 0; i < ordered.length; i += 1) {
     for (let j = i + 1; j < ordered.length; j += 1) {
-      const left = ordered[i]!;
-      const right = ordered[j]!;
-      const leftName = getSkillName(left) ?? left.dirName;
-      const rightName = getSkillName(right) ?? right.dirName;
-      const leftDesc = getSkillDescription(left);
-      const rightDesc = getSkillDescription(right);
-      const sameScope = left.scope === right.scope;
-
-      const leftExcl = extractExclusionClauses(leftDesc);
-      const rightExcl = extractExclusionClauses(rightDesc);
-      const evidence = buildPairEvidence(left, right);
+      const a = ordered[i]!;
+      const b = ordered[j]!;
+      const { skill: left, name: leftName, description: leftDesc } = a;
+      const { skill: right, name: rightName, description: rightDesc } = b;
+      const sameScope = left.scope === right.scope && left.platform === right.platform;
+      counts[sameScope ? "sameScope" : "crossScope"] += 1;
 
       // 1. Same name
       if (leftName === rightName) {
@@ -193,16 +209,16 @@ export function analyzeSkillOverlaps(
           right,
           similarity: 1,
           sharedTerms: [leftName],
-          leftExclusionHints: leftExcl,
-          rightExclusionHints: rightExcl,
-          evidence
+          leftExclusionHints: a.exclusions.slice(),
+          rightExclusionHints: b.exclusions.slice(),
+          evidence: buildPairEvidence(left, right)
         });
         continue;
       }
 
       // 2. Intentional collaboration (explicitly references the sibling skill name)
-      const leftMentionsRight = mentionsOtherSkill(leftDesc, rightName);
-      const rightMentionsLeft = mentionsOtherSkill(rightDesc, leftName);
+      const leftMentionsRight = b.pattern?.test(leftDesc);
+      const rightMentionsLeft = a.pattern?.test(rightDesc);
       if (
         (leftMentionsRight && rightMentionsLeft) ||
         ((leftMentionsRight || rightMentionsLeft) &&
@@ -214,9 +230,9 @@ export function analyzeSkillOverlaps(
           right,
           similarity: 0,
           sharedTerms: [leftName, rightName].sort(compareCodepoint),
-          leftExclusionHints: leftExcl,
-          rightExclusionHints: rightExcl,
-          evidence
+          leftExclusionHints: a.exclusions.slice(),
+          rightExclusionHints: b.exclusions.slice(),
+          evidence: buildPairEvidence(left, right)
         });
         continue;
       }
@@ -227,12 +243,12 @@ export function analyzeSkillOverlaps(
       }
 
       // SP-22: If positive/negative exclusion conditions are mutually exclusive, do not flag conflict
-      if (areTriggersMutuallyExclusive(leftDesc, rightDesc)) {
+      if (mutuallyExclusiveConditions(a.conditions, b.conditions)) {
         continue;
       }
 
-      const leftFeatures = extractOverlapFeatures(leftDesc);
-      const rightFeatures = extractOverlapFeatures(rightDesc);
+      const leftFeatures = a.features;
+      const rightFeatures = b.features;
       if (leftFeatures.size === 0 || rightFeatures.size === 0) {
         continue;
       }
@@ -251,20 +267,20 @@ export function analyzeSkillOverlaps(
       const overlapCoeff = minSize > 0 ? shared.length / minSize : 0;
       const score = Math.max(jaccard, overlapCoeff * 0.85);
 
-      if (shared.length >= 2 && score >= similarityThreshold) {
+      if (shared.length >= 2 && score >= threshold) {
         pairs.push({
           relation: "trigger-overlap",
           left,
           right,
           similarity: Number(score.toFixed(3)),
           sharedTerms: shared,
-          leftExclusionHints: leftExcl,
-          rightExclusionHints: rightExcl,
-          evidence
+          leftExclusionHints: a.exclusions.slice(),
+          rightExclusionHints: b.exclusions.slice(),
+          evidence: buildPairEvidence(left, right)
         });
       }
     }
   }
 
-  return pairs;
+  return { pairs, counts };
 }

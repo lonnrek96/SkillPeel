@@ -25,7 +25,7 @@ export function validateConfigObject(
   }
 
   const obj = raw as Record<string, unknown>;
-  const allowedTopKeys = new Set(["rules", "onlyRules", "ignorePaths"]);
+  const allowedTopKeys = new Set(["rules", "onlyRules", "ignorePaths", "failOnEmpty"]);
   for (const key of Object.keys(obj)) {
     if (!allowedTopKeys.has(key)) {
       throw new InvalidConfigError(filePath, `Unknown config key '${key}'.`);
@@ -33,6 +33,13 @@ export function validateConfigObject(
   }
 
   const config: SkillPeelConfig = {};
+
+  if (obj["failOnEmpty"] !== undefined) {
+    if (typeof obj["failOnEmpty"] !== "boolean") {
+      throw new InvalidConfigError(filePath, "'failOnEmpty' must be a boolean.");
+    }
+    config.failOnEmpty = obj["failOnEmpty"];
+  }
 
   if (obj["onlyRules"] !== undefined) {
     if (

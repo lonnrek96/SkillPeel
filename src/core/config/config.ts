@@ -9,6 +9,8 @@ export interface RuleConfigObject {
 export type RuleConfigValue = boolean | RuleConfigObject;
 
 export interface SkillPeelConfig {
+  /** Require a scan to discover at least one skill. */
+  failOnEmpty?: boolean;
   /** Per-rule enable/disable, severity override, and rule-specific options */
   rules?: Record<string, RuleConfigValue>;
   /** Optional allowlist: when set, only rules whose ID is in this list run */

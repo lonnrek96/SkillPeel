@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { SkillPeelConfig } from "../config/config.js";
-import { discoverTarget, type DiscoverOptions } from "../discovery/discover.js";
+import { discoverTarget, linkFailureReason, type DiscoverOptions } from "../discovery/discover.js";
 import { detectPlugin, isPluginDocumentPart, isPluginDocumentPath } from "../discovery/plugin.js";
 import {
   RULE_SET_VERSION,
@@ -74,7 +74,9 @@ function computeWorkspaceSignature(
     rootReal = fs.realpathSync(targetPath);
     rootStat = fs.statSync(rootReal);
   } catch {
-    return pluginRoot === undefined ? hash.update("MISSING").digest("hex") : undefined;
+    // Missing or inaccessible paths have no stable identity. Recheck them
+    // instead of replaying another target's diagnostics from a shared cache.
+    return undefined;
   }
 
   let pluginRootReal: string | undefined;
@@ -131,7 +133,12 @@ function computeWorkspaceSignature(
     entries.sort((a, b) => compareCodepoint(a.name, b.name));
 
     for (const e of entries) {
-      if (e.name === ".git" || e.name === "node_modules") continue;
+      if (e.name === ".git") {
+        // Discovery uses the presence of this marker to separate projects.
+        fileEntries.push({ rel: path.relative(rootReal, path.join(dir, e.name)), statSig: "project" });
+        continue;
+      }
+      if (e.name === "node_modules" && e.isDirectory()) continue;
       const full = path.join(dir, e.name);
       const atPluginRoot = dir === pluginRootReal;
       const docsDirectory = atPluginRoot && e.name === "docs" && e.isDirectory();
@@ -153,8 +160,8 @@ function computeWorkspaceSignature(
             hasUnhashedAlias = true;
           }
           fileEntries.push({ rel, statSig: `symlink:${linkTarget}` });
-        } catch {
-          fileEntries.push({ rel, statSig: "broken-symlink" });
+        } catch (error) {
+          fileEntries.push({ rel, statSig: linkFailureReason(error) });
         }
       } else if (e.isDirectory()) {
         if (!pluginDocs && !docsDirectory) fileEntries.push({ rel, statSig: "directory" });

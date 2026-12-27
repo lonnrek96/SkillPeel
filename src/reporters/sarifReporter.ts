@@ -1,5 +1,6 @@
 import type { Finding, ScanReport, Severity } from "../core/model/types.js";
 import { getRuleDocumentation } from "../core/rules/ruleCatalog.js";
+import { getReportDiagnostics, relativeReportPath } from "./reportDiagnostics.js";
 
 export const SARIF_VERSION = "2.1.0";
 export const SARIF_SCHEMA =
@@ -11,10 +12,32 @@ function severityToSarifLevel(sev: Severity): "error" | "warning" | "note" {
   return "note";
 }
 
+function toArtifactUri(path: string): string {
+  return path.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+interface SarifInvocation {
+  executionSuccessful: boolean;
+  toolExecutionNotifications?: Array<{
+    descriptor: { id: string };
+    level: "error" | "warning" | "note";
+    message: { text: string };
+    locations?: Array<{ physicalLocation: { artifactLocation: { uri: string } } }>;
+    properties?: { ruleId: string };
+  }>;
+  properties: {
+    completeness: ScanReport["completeness"];
+    outcome: ScanReport["outcome"];
+    discoveryKind: ScanReport["discoveryKind"];
+    conflictPairs?: ScanReport["summary"]["conflictPairs"];
+  };
+}
+
 export interface SarifLog {
   $schema: string;
   version: string;
   runs: Array<{
+    invocations?: SarifInvocation[];
     tool: {
       driver: {
         name: string;
@@ -45,6 +68,24 @@ export interface SarifLog {
  * Convert ScanReport to SARIF 2.1.0 format with relative paths, locations, and stable fingerprints (SP-32).
  */
 export function toSarifLog(report: ScanReport): SarifLog {
+  const { executionSuccessful, outcome, diagnostics } = getReportDiagnostics(report);
+  const toolExecutionNotifications = diagnostics.map(({ code, level, message, path, ruleId }) => ({
+    descriptor: { id: code },
+    level,
+    message: { text: message },
+    ...(path ? { locations: [{ physicalLocation: { artifactLocation: { uri: toArtifactUri(path) } } }] } : {}),
+    ...(ruleId ? { properties: { ruleId } } : {})
+  }));
+  const invocation: SarifInvocation = {
+    executionSuccessful,
+    ...(toolExecutionNotifications.length > 0 ? { toolExecutionNotifications } : {}),
+    properties: {
+      completeness: report.completeness,
+      outcome,
+      discoveryKind: report.discoveryKind,
+      ...(report.summary.conflictPairs ? { conflictPairs: report.summary.conflictPairs } : {})
+    }
+  };
   const uniqueRuleIds = Array.from(
     new Set(report.findings.map((f) => f.ruleId))
   ).sort();
@@ -61,8 +102,9 @@ export function toSarifLog(report: ScanReport): SarifLog {
   });
 
   const results = report.findings.map((f: Finding) => {
-    const uri = f.location?.file ?? f.skillId ?? report.target;
-    const region = f.location
+    const file = relativeReportPath(f.location?.file);
+    const uri = toArtifactUri(file ?? relativeReportPath(f.skillId) ?? relativeReportPath(report.target) ?? ".");
+    const region = file && f.location
       ? {
           startLine: f.location.line,
           ...(f.location.column ? { startColumn: f.location.column } : {})
@@ -99,6 +141,7 @@ export function toSarifLog(report: ScanReport): SarifLog {
             rules
           }
         },
+        invocations: [invocation],
         results
       }
     ]
